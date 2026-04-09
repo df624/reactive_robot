@@ -7,7 +7,9 @@
     <plugin name="ignition::gazebo::systems::UserCommands"
             filename="libignition-gazebo-user-commands-system.so"/>
     <plugin name="ignition::gazebo::systems::SceneBroadcaster"
-            filename="libignition-gazebo-scene-broadcaster-system.so"/>
+            filename="libignition-gazebo-scene-broadcaster-system.so">
+      <state_hertz>25</state_hertz>
+    </plugin>
     <plugin name="ignition::gazebo::systems::Sensors"
             filename="libignition-gazebo-sensors-system.so">
       <render_engine>ogre</render_engine>
@@ -45,6 +47,11 @@
           <near>0.25</near>
           <far>25000</far>
         </camera_clip>
+        <record_video>
+          <use_sim_time>true</use_sim_time>
+          <lockstep>true</lockstep>
+          <bitrate>4000000</bitrate>
+        </record_video>
       </plugin>
 
       <plugin filename="GzSceneManager" name="Scene Manager">
