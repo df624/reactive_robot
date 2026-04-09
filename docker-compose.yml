@@ -1,0 +1,24 @@
+services:
+  sim:
+    build: .
+    image: reactive_robot:latest
+    # Forward the host X11 socket so Gazebo can open its window.
+    # On Windows: start VcXsrv (or X410) first and set DISPLAY=host.docker.internal:0.0
+    # On Linux/WSL2: xhost +local:docker  then docker compose up
+    environment:
+      DISPLAY: ${DISPLAY:-host.docker.internal:0.0}
+      QT_X11_NO_MITSHM: "1"
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      GALLIUM_DRIVER: softpipe
+      OGRE_RTT_MODE: Copy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    privileged: false
+    stdin_open: true
+    tty: true
+    command: >
+      bash -c "source /opt/ros/humble/setup.bash &&
+               source /ws/install/setup.bash &&
+               ros2 launch reactive_robot simulation.launch.py"

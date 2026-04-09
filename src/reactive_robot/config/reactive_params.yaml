@@ -1,0 +1,13 @@
+reactive_node:
+  ros__parameters:
+    stop_dist:  0.35    # metres — emergency stop threshold
+    warn_dist:  0.70    # metres — start turning when front obstacle is closer
+    linear_vel: 0.25    # m/s
+    turn_vel:   0.80    # rad/s
+
+wall_follower_node:
+  ros__parameters:
+    wall_dist:   0.50   # metres — desired distance to right wall
+    dist_margin: 0.15   # metres — dead-band around wall_dist
+    linear_vel:  0.20   # m/s
+    turn_vel:    0.50   # rad/s

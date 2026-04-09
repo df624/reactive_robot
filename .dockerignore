@@ -1,0 +1,10 @@
+build/
+install/
+log/
+.venv/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+.git/
+.gitignore
+docker-compose.yml

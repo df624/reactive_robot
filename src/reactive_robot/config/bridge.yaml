@@ -1,0 +1,47 @@
+# ros_gz_bridge configuration for reactive_robot
+# GZ topic names use the model name "reactive_robot" and world name "five_world"
+
+# Clock
+- ros_topic_name: "/clock"
+  gz_topic_name: "/clock"
+  ros_type_name: "rosgraph_msgs/msg/Clock"
+  gz_type_name: "gz.msgs.Clock"
+  direction: GZ_TO_ROS
+
+# Odometry
+- ros_topic_name: "odom"
+  gz_topic_name: "/model/reactive_robot/odometry"
+  ros_type_name: "nav_msgs/msg/Odometry"
+  gz_type_name: "gz.msgs.Odometry"
+  direction: GZ_TO_ROS
+
+# TF (odom → base_footprint)
+- ros_topic_name: "tf"
+  gz_topic_name: "/model/reactive_robot/tf"
+  ros_type_name: "tf2_msgs/msg/TFMessage"
+  gz_type_name: "gz.msgs.Pose_V"
+  direction: GZ_TO_ROS
+
+# cmd_vel (ROS → Gazebo)
+# DiffDrive plugin uses absolute topic "/cmd_vel" in model.sdf
+- ros_topic_name: "/cmd_vel"
+  gz_topic_name: "/cmd_vel"
+  ros_type_name: "geometry_msgs/msg/Twist"
+  gz_type_name: "gz.msgs.Twist"
+  direction: ROS_TO_GZ
+
+# Lidar scan
+# Sensor uses absolute topic "/scan" in the URDF → published at /scan in Ignition
+- ros_topic_name: "/scan"
+  gz_topic_name: "/scan"
+  ros_type_name: "sensor_msgs/msg/LaserScan"
+  gz_type_name: "gz.msgs.LaserScan"
+  direction: GZ_TO_ROS
+
+# Fallback lidar scan topic. Some Gazebo setups keep the fully-scoped
+# sensor path even when the sensor XML requests "/scan".
+- ros_topic_name: "/scan_world"
+  gz_topic_name: "/world/five_world/model/reactive_robot/link/lidar_link/sensor/lidar/scan"
+  ros_type_name: "sensor_msgs/msg/LaserScan"
+  gz_type_name: "gz.msgs.LaserScan"
+  direction: GZ_TO_ROS
