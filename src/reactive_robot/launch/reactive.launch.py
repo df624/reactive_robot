@@ -1,6 +1,8 @@
 """
-Launch the reactive obstacle-avoidance controller.
-Run this AFTER gazebo.launch.py.
+Legacy launch for the prototype obstacle-avoidance controller.
+
+This launch file is kept only for reference. The final assignment entry point
+is simulation.launch.py, which runs subsumption_node.py.
 """
 
 from launch import LaunchDescription

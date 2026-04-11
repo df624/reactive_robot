@@ -12,11 +12,16 @@ find_package(rclpy REQUIRED)
 # Install Python package (reactive_robot/)
 ament_python_install_package(${PROJECT_NAME})
 
-# Install executable scripts
+# Install executable scripts.
+# Only the final subsumption controller is installed by default; legacy
+# prototype nodes remain in source for reference.
 install(PROGRAMS
   reactive_robot/subsumption_node.py
+  reactive_robot/run_metrics_logger.py
   reactive_robot/trajectory_logger.py
+  scripts/convert_odom_to_world.py
   scripts/plot_trajectories.py
+  scripts/summarize_results.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

@@ -9,6 +9,8 @@ from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import LaserScan
+from std_msgs.msg import Bool, Float32
+import time
 
 import reactive_robot.behaviors as B
 from reactive_robot.pid import PID
@@ -35,11 +37,14 @@ class SubsumptionNode(Node):
             LaserScan, '/scan_world', lambda msg: self._scan_cb(msg, '/scan_world'), qos
         )
         self.cmd_pub = self.create_publisher(Twist, '/cmd_vel', 10)
+        self.goal_pub = self.create_publisher(Bool, '/goal_reached', 10)
+        self.loop_time_pub = self.create_publisher(Float32, '/control_loop_ms', 20)
 
         self._active_scan_source = None
         self._scan_count = 0
+        self._goal_reached = False
         self.create_timer(5.0, self._watchdog)
-        self.get_logger().info('SubsumptionNode ready — waiting for /scan ...')
+        self.get_logger().info('SubsumptionNode ready - waiting for /scan ...')
 
     def _watchdog(self):
         if self._scan_count == 0:
@@ -58,6 +63,7 @@ class SubsumptionNode(Node):
         elif source != self._active_scan_source:
             return
 
+        loop_started = time.perf_counter()
         self._scan_count += 1
         dt = msg.scan_time if msg.scan_time > 0.0 else 0.05
 
@@ -84,10 +90,15 @@ class SubsumptionNode(Node):
         twist.angular.z = float(angular)
         self.cmd_pub.publish(twist)
 
-        if layer_name == 'STOP':
-            self.get_logger().info('GOAL REACHED — centred and oriented inside the bowl.')
+        if layer_name == 'STOP' and not self._goal_reached:
+            self._goal_reached = True
+            self.goal_pub.publish(Bool(data=True))
+            self.get_logger().info('GOAL REACHED - centred and oriented inside the bowl.')
         self.get_logger().debug(
             f'[{layer_name}] inside={in_circle} lin={linear:.3f} ang={angular:.3f}'
+        )
+        self.loop_time_pub.publish(
+            Float32(data=float((time.perf_counter() - loop_started) * 1000.0))
         )
 
 
@@ -99,9 +110,16 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
-        node.cmd_pub.publish(Twist())
-        node.destroy_node()
-        rclpy.shutdown()
+        try:
+            if rclpy.ok():
+                node.cmd_pub.publish(Twist())
+        except Exception:
+            pass
+        try:
+            node.destroy_node()
+        finally:
+            if rclpy.ok():
+                rclpy.shutdown()
 
 
 if __name__ == '__main__':

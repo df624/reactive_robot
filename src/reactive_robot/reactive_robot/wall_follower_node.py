@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
-Wall Follower Node
--------------------
+Legacy prototype wall-follow controller.
+
+This node is kept only as an intermediate reference implementation.
+The final assignment controller is reactive_robot/subsumption_node.py.
+
 A reactive wall-following behavior based on the laser scan.
 
 States:
@@ -42,7 +45,9 @@ class WallFollowerNode(Node):
         self.cmd_pub  = self.create_publisher(Twist, 'cmd_vel', 10)
 
         self._state = 'FIND_WALL'
-        self.get_logger().info('WallFollowerNode started.')
+        self.get_logger().warn(
+            'Legacy prototype controller: final submission uses subsumption_node.py'
+        )
 
     # ------------------------------------------------------------------
     def _scan_callback(self, msg: LaserScan):

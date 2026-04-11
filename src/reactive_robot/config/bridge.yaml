@@ -31,7 +31,7 @@
   direction: ROS_TO_GZ
 
 # Lidar scan
-# Sensor uses absolute topic "/scan" in the URDF → published at /scan in Ignition
+# Sensor uses absolute topic "/scan" in the URDF -> published at /scan in Ignition
 - ros_topic_name: "/scan"
   gz_topic_name: "/scan"
   ros_type_name: "sensor_msgs/msg/LaserScan"

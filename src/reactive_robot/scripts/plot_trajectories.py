@@ -17,15 +17,37 @@ except ImportError as exc:  # pragma: no cover - depends on local environment
     ) from exc
 
 
-def load_xy(csv_path: Path):
+def choose_columns(fieldnames, x_column: str, y_column: str):
+    if x_column != 'auto' or y_column != 'auto':
+        if x_column not in fieldnames or y_column not in fieldnames:
+            raise SystemExit(
+                f'CSV does not contain requested columns: {x_column}, {y_column}'
+            )
+        return x_column, y_column
+
+    if 'world_x_m' in fieldnames and 'world_y_m' in fieldnames:
+        return 'world_x_m', 'world_y_m'
+
+    if 'x_m' in fieldnames and 'y_m' in fieldnames:
+        return 'x_m', 'y_m'
+
+    raise SystemExit(
+        'CSV must contain either x_m/y_m or world_x_m/world_y_m columns.'
+    )
+
+
+def load_xy(csv_path: Path, x_column: str, y_column: str):
     xs = []
     ys = []
     with csv_path.open('r', newline='', encoding='utf-8') as handle:
         reader = csv.DictReader(handle)
+        if reader.fieldnames is None:
+            raise SystemExit(f'CSV has no header row: {csv_path}')
+        x_name, y_name = choose_columns(reader.fieldnames, x_column, y_column)
         for row in reader:
-            xs.append(float(row['x_m']))
-            ys.append(float(row['y_m']))
-    return xs, ys
+            xs.append(float(row[x_name]))
+            ys.append(float(row[y_name]))
+    return xs, ys, x_name, y_name
 
 
 def parse_args():
@@ -65,6 +87,31 @@ def parse_args():
         default=20.0,
         help='Scatter marker size.',
     )
+    parser.add_argument(
+        '--x-column',
+        default='auto',
+        help='CSV column to use for x. Default: auto-detect world_x_m or x_m.',
+    )
+    parser.add_argument(
+        '--y-column',
+        default='auto',
+        help='CSV column to use for y. Default: auto-detect world_y_m or y_m.',
+    )
+    parser.add_argument(
+        '--swap-axes',
+        action='store_true',
+        help='Swap the plotted x and y axes.',
+    )
+    parser.add_argument(
+        '--invert-x',
+        action='store_true',
+        help='Invert the plotted x axis.',
+    )
+    parser.add_argument(
+        '--invert-y',
+        action='store_true',
+        help='Invert the plotted y axis.',
+    )
     return parser.parse_args()
 
 
@@ -85,7 +132,10 @@ def main():
 
     for csv_path_str, label in zip(args.csvs, labels):
         csv_path = Path(csv_path_str).expanduser().resolve()
-        xs, ys = load_xy(csv_path)
+        xs, ys, x_name, y_name = load_xy(csv_path, args.x_column, args.y_column)
+        if args.swap_axes:
+            xs, ys = ys, xs
+            x_name, y_name = y_name, x_name
         xs = xs[::stride]
         ys = ys[::stride]
 
@@ -96,10 +146,14 @@ def main():
             ax.scatter(xs, ys, s=args.marker_size, label=label)
 
     ax.set_title(args.title)
-    ax.set_xlabel('X position (m)')
-    ax.set_ylabel('Y position (m)')
+    ax.set_xlabel(f'{x_name} (m)')
+    ax.set_ylabel(f'{y_name} (m)')
     ax.grid(True, alpha=0.25)
     ax.axis('equal')
+    if args.invert_x:
+        ax.invert_xaxis()
+    if args.invert_y:
+        ax.invert_yaxis()
     ax.legend()
     fig.tight_layout()
     fig.savefig(output_path, dpi=180)

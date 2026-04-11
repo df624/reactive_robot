@@ -7,14 +7,12 @@ import math
 from reactive_robot.pid import PID
 
 
-CIRCLE_RADIUS_APPROX = 1.35
-CIRCLE_RADIUS_MIN = 1.00
-CIRCLE_RADIUS_MAX = 1.80
-CIRCLE_POINT_MAX_RANGE = 3.20
 CIRCLE_FIT_RMS_MAX = 0.12
-CIRCLE_FIT_MIN_POINTS = 120
-CIRCLE_MIN_OPENING_RANGE = 2.10
-CIRCLE_GAP_EXCLUDE_RAD = math.radians(40.0)
+CIRCLE_FIT_MIN_FRACTION = 1.0 / 3.0
+CIRCLE_INTERIOR_MARGIN = 0.10
+OPENING_SMOOTH_WIDTH_RAD = math.radians(11.0)
+OPENING_SHOULDER_FRACTION = 0.55
+CIRCLE_GAP_MARGIN_RAD = math.radians(10.0)
 
 MAX_LINEAR_VEL = 0.35
 MAX_ANGULAR_VEL = 1.20
@@ -32,10 +30,12 @@ APPROACH_HEADING_KP = 0.9
 
 CENTRE_LINEAR_KP = 0.55
 CENTRE_HEADING_KP = 0.90
-CENTRE_TOLERANCE = 0.16
-ORIENT_TOL_RAD = 0.08
+CENTRE_TOLERANCE = 0.02
+CENTRE_SLOW_RADIUS = 0.45
+ORIENT_TOL_RAD = 0.12
 
 _CIRCLE_FIT_CACHE_KEY = '_circle_fit'
+_OPENING_INFO_CACHE_KEY = '_opening_info'
 
 
 def parse_scan(ranges, angle_min, angle_increment, range_min, range_max):
@@ -95,52 +95,108 @@ def parse_scan(ranges, angle_min, angle_increment, range_min, range_max):
 
 def opening_info(regions):
     """Return the strongest opening direction from the current scan."""
+    if _OPENING_INFO_CACHE_KEY in regions:
+        info = regions[_OPENING_INFO_CACHE_KEY]
+        return info['angle'], info['range']
+
     safe_ranges = regions['all']
     angle_min = regions['_angle_min']
     angle_increment = regions['_angle_increment']
     sample_count = len(safe_ranges)
 
-    open_flags = [value > CIRCLE_MIN_OPENING_RANGE for value in safe_ranges]
-    if any(open_flags):
-        doubled = open_flags + open_flags
-        best_start = None
-        best_len = 0
-        run_start = 0
-        run_len = 0
-
-        for index, is_open in enumerate(doubled):
-            if is_open:
-                if run_len == 0:
-                    run_start = index
-                run_len += 1
-                capped_len = min(run_len, sample_count)
-                if capped_len > best_len:
-                    best_len = capped_len
-                    best_start = run_start
-            else:
-                run_len = 0
-
-        if best_start is not None and best_len > 0:
-            center_index = (best_start + (best_len - 1) / 2.0) % sample_count
-            indices = [int((best_start + offset) % sample_count) for offset in range(best_len)]
-            best_value = sum(safe_ranges[index] for index in indices) / len(indices)
-            gap_angle = angle_min + center_index * angle_increment
-            gap_angle = math.atan2(math.sin(gap_angle), math.cos(gap_angle))
-            return gap_angle, best_value
-
-    window = 10
-    best_index = 0
-    best_value = 0.0
+    half_window = max(1, round((OPENING_SMOOTH_WIDTH_RAD / 2.0) / abs(angle_increment)))
+    smoothed = []
     for index in range(sample_count):
-        values = [safe_ranges[(index + offset - window // 2) % sample_count] for offset in range(window)]
-        average = sum(values) / len(values)
-        if average > best_value:
-            best_value = average
-            best_index = index
+        values = [
+            safe_ranges[(index + offset) % sample_count]
+            for offset in range(-half_window, half_window + 1)
+        ]
+        smoothed.append(sum(values) / len(values))
 
-    gap_angle = angle_min + best_index * angle_increment
+    best_index = max(range(sample_count), key=lambda index: smoothed[index])
+    best_value = smoothed[best_index]
+    median_value = sorted(smoothed)[sample_count // 2]
+    opening_strength = max(0.0, best_value - median_value)
+    shoulder_value = median_value + OPENING_SHOULDER_FRACTION * opening_strength
+
+    left_len = 0
+    while left_len < sample_count - 1:
+        candidate = (best_index - left_len - 1) % sample_count
+        if smoothed[candidate] < shoulder_value:
+            break
+        left_len += 1
+
+    right_len = 0
+    while right_len < sample_count - 1 - left_len:
+        candidate = (best_index + right_len + 1) % sample_count
+        if smoothed[candidate] < shoulder_value:
+            break
+        right_len += 1
+
+    best_start = (best_index - left_len) % sample_count
+    best_len = left_len + 1 + right_len
+    detected = opening_strength > 0.0 and best_len > 1
+
+    center_index = (best_start + (best_len - 1) / 2.0) % sample_count
+    indices = [int((best_start + offset) % sample_count) for offset in range(best_len)]
+    best_value = sum(safe_ranges[index] for index in indices) / len(indices)
+    gap_angle = angle_min + center_index * angle_increment
     gap_angle = math.atan2(math.sin(gap_angle), math.cos(gap_angle))
+    regions[_OPENING_INFO_CACHE_KEY] = {
+        'angle': gap_angle,
+        'range': best_value,
+        'start_index': best_start,
+        'length': best_len,
+        'detected': detected,
+    }
     return gap_angle, best_value
+
+
+def _index_in_circular_run(index: int, start: int, length: int, total: int) -> bool:
+    """Return True when index falls within a wrapped run on a circular scan."""
+    if length <= 0:
+        return False
+    if length >= total:
+        return True
+
+    end = (start + length - 1) % total
+    if start <= end:
+        return start <= index <= end
+    return index >= start or index <= end
+
+
+def _quantile(sorted_values, fraction):
+    """Return a linearly interpolated quantile from a sorted list."""
+    if not sorted_values:
+        return 0.0
+    if len(sorted_values) == 1:
+        return sorted_values[0]
+
+    position = min(len(sorted_values) - 1, max(0.0, fraction * (len(sorted_values) - 1)))
+    lower = int(math.floor(position))
+    upper = int(math.ceil(position))
+    if lower == upper:
+        return sorted_values[lower]
+
+    weight = position - lower
+    return sorted_values[lower] * (1.0 - weight) + sorted_values[upper] * weight
+
+
+def _robust_point_max_range(distances, range_max):
+    """
+    Build a scan-relative upper fence for circle-fit points.
+
+    This rejects far-scene outliers based on the current non-gap scan
+    distribution instead of assuming a fixed environment scale.
+    """
+    if not distances:
+        return range_max * 0.99
+
+    sorted_distances = sorted(distances)
+    q1 = _quantile(sorted_distances, 0.25)
+    q3 = _quantile(sorted_distances, 0.75)
+    iqr = max(0.0, q3 - q1)
+    return min(range_max * 0.99, q3 + 1.5 * iqr + 1e-6)
 
 
 def _solve_3x3(matrix, vector):
@@ -181,27 +237,50 @@ def fitted_circle(regions):
     safe_ranges = regions['all']
     angle_min = regions['_angle_min']
     angle_increment = regions['_angle_increment']
+    sample_count = len(safe_ranges)
+    min_fit_points = max(24, math.ceil(sample_count * CIRCLE_FIT_MIN_FRACTION))
 
     gap_angle, gap_value = opening_info(regions)
-    exclude_gap = gap_value > CIRCLE_MIN_OPENING_RANGE
+    gap_info = regions[_OPENING_INFO_CACHE_KEY]
+    if not gap_info['detected']:
+        regions[_CIRCLE_FIT_CACHE_KEY] = None
+        return None
+
+    exclude_gap = True
+    excluded_start = 0
+    excluded_len = 0
+    if exclude_gap:
+        margin_samples = max(1, round(CIRCLE_GAP_MARGIN_RAD / abs(angle_increment)))
+        excluded_start = (gap_info['start_index'] - margin_samples) % sample_count
+        excluded_len = min(sample_count, gap_info['length'] + 2 * margin_samples)
+
+    candidate_distances = [
+        distance
+        for index, distance in enumerate(safe_ranges)
+        if 0.15 < distance < regions['_range_max'] * 0.99
+        and not (
+            exclude_gap
+            and _index_in_circular_run(index, excluded_start, excluded_len, sample_count)
+        )
+    ]
+    point_max_range = _robust_point_max_range(candidate_distances, regions['_range_max'])
 
     points = []
     for index, distance in enumerate(safe_ranges):
-        if not (0.15 < distance < CIRCLE_POINT_MAX_RANGE):
+        if not (0.15 < distance <= point_max_range):
+            continue
+
+        if exclude_gap and _index_in_circular_run(index, excluded_start, excluded_len, sample_count):
             continue
 
         angle = angle_min + index * angle_increment
         angle = math.atan2(math.sin(angle), math.cos(angle))
-        if exclude_gap:
-            angle_err = math.atan2(math.sin(angle - gap_angle), math.cos(angle - gap_angle))
-            if abs(angle_err) < CIRCLE_GAP_EXCLUDE_RAD:
-                continue
 
         x = distance * math.cos(angle)
         y = distance * math.sin(angle)
         points.append((x, y))
 
-    if len(points) < CIRCLE_FIT_MIN_POINTS:
+    if len(points) < min_fit_points:
         regions[_CIRCLE_FIT_CACHE_KEY] = None
         return None
 
@@ -242,7 +321,18 @@ def fitted_circle(regions):
     residuals = [math.hypot(x - cx, y - cy) - radius for x, y in points]
     rms = math.sqrt(sum(value * value for value in residuals) / len(residuals))
 
-    if not (CIRCLE_RADIUS_MIN <= radius <= CIRCLE_RADIUS_MAX):
+    # Reject tiny local arcs that happen to fit a circle but are too small to
+    # be the bowl-like goal region.
+    if radius <= DESIRED_WALL_DIST * 2.0:
+        regions[_CIRCLE_FIT_CACHE_KEY] = None
+        return None
+    if radius <= CIRCLE_INTERIOR_MARGIN:
+        regions[_CIRCLE_FIT_CACHE_KEY] = None
+        return None
+
+    # A valid bowl fit should place the robot meaningfully inside the circle,
+    # not almost on the circumference or outside it.
+    if math.hypot(cx, cy) >= radius - CIRCLE_INTERIOR_MARGIN:
         regions[_CIRCLE_FIT_CACHE_KEY] = None
         return None
     if rms > CIRCLE_FIT_RMS_MAX:
@@ -344,20 +434,27 @@ def layer_seek_centre(regions, in_circle: bool):
         return None
 
     heading_error = math.atan2(cy, cx)
+    angular_limit = MAX_ANGULAR_VEL * 0.6
+    linear_limit = MAX_LINEAR_VEL * 0.35
+    if dist < CENTRE_SLOW_RADIUS:
+        # Slow down the final approach so the robot settles closer to the
+        # fitted bowl centre instead of stopping while still visibly offset.
+        settle_scale = max(0.15, dist / CENTRE_SLOW_RADIUS)
+        angular_limit *= settle_scale
+        linear_limit *= settle_scale
+
     angular = max(
-        -MAX_ANGULAR_VEL * 0.6,
-        min(MAX_ANGULAR_VEL * 0.6, CENTRE_HEADING_KP * heading_error),
+        -angular_limit,
+        min(angular_limit, CENTRE_HEADING_KP * heading_error),
     )
 
     if abs(heading_error) > 1.0:
         linear = 0.0
     else:
         linear = max(
-            -MAX_LINEAR_VEL * 0.35,
-            min(MAX_LINEAR_VEL * 0.35, CENTRE_LINEAR_KP * cx),
+            -linear_limit,
+            min(linear_limit, CENTRE_LINEAR_KP * cx),
         )
-        if dist < 0.35:
-            linear *= 0.6
 
     return (linear, angular, 'SEEK_CENTRE')
 
@@ -415,4 +512,7 @@ def layer_wander(regions, dt: float):
     del dt
     if regions['front_min'] < FRONT_CLEAR_DIST:
         return (0.0, MAX_ANGULAR_VEL * 0.6, 'WANDER:TURN')
-    return (MAX_LINEAR_VEL * 0.7, 0.0, 'WANDER')
+    # Use a gentle deterministic arc so the fallback behaviour actively sweeps
+    # the open space instead of relying on a perfectly straight line to find a wall.
+    arc_sign = 1.0 if regions['left_mean'] >= regions['right_mean'] else -1.0
+    return (MAX_LINEAR_VEL * 0.7, arc_sign * 0.15, 'WANDER:ARC')

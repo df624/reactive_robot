@@ -1,3 +1,7 @@
+# Legacy prototype parameters.
+# The final submission controller is configured in reactive_robot/behaviors.py
+# and launched through simulation.launch.py.
+
 reactive_node:
   ros__parameters:
     stop_dist:  0.35    # metres — emergency stop threshold

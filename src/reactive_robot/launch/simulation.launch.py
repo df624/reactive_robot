@@ -12,6 +12,7 @@ Usage:
   ros2 launch reactive_robot simulation.launch.py
   ros2 launch reactive_robot simulation.launch.py x:=0.0 y:=4.2 theta:=0.0
   ros2 launch reactive_robot simulation.launch.py log_trajectory:=true
+  ros2 launch reactive_robot simulation.launch.py log_trajectory:=true log_metrics:=true
 """
 
 import math
@@ -26,9 +27,10 @@ from launch.actions import (
     SetEnvironmentVariable,
 )
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, Command
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+import xacro
 
 
 # Random start regions around the "5". These stay outside the geometry but
@@ -45,10 +47,10 @@ INSIDE_CIRCLE_CX = 0.30
 INSIDE_CIRCLE_CY = -0.95
 INSIDE_CIRCLE_SPAWN_R = 0.90
 
-# Keep random starts clear of the static "5" geometry by at least the robot
-# body radius plus a small margin.
+# Keep random starts well clear of the static "5" geometry so Gazebo contact
+# jitter does not make the robot begin almost scraping a wall.
 ROBOT_BODY_RADIUS = 0.18
-SPAWN_CLEARANCE = ROBOT_BODY_RADIUS + 0.04
+SPAWN_CLEARANCE = ROBOT_BODY_RADIUS + 0.18
 MAX_SPAWN_ATTEMPTS = 400
 
 # number_five geometry from generate_number_five_sdf.py.
@@ -161,6 +163,8 @@ def spawn_and_control(context, *args, **kwargs):
     log_trajectory = LaunchConfiguration('log_trajectory').perform(context).strip().lower()
     trajectory_csv = LaunchConfiguration('trajectory_csv').perform(context)
     trajectory_stride = int(LaunchConfiguration('trajectory_stride').perform(context))
+    log_metrics = LaunchConfiguration('log_metrics').perform(context).strip().lower()
+    metrics_json = LaunchConfiguration('metrics_json').perform(context)
 
     if x_raw == 'random' or y_raw == 'random':
         rx = None
@@ -247,6 +251,22 @@ def spawn_and_control(context, *args, **kwargs):
         )
         actions.append(TimerAction(period=4.8, actions=[trajectory_logger]))
 
+    if log_metrics in ('1', 'true', 'yes', 'on'):
+        run_metrics_logger = Node(
+            package='reactive_robot',
+            executable='run_metrics_logger.py',
+            name='run_metrics_logger',
+            output='screen',
+            parameters=[{
+                'use_sim_time': True,
+                'output_json': metrics_json,
+                'spawn_x': rx,
+                'spawn_y': ry,
+                'spawn_theta': rtheta,
+            }],
+        )
+        actions.append(TimerAction(period=4.6, actions=[run_metrics_logger]))
+
     return actions
 
 
@@ -267,6 +287,8 @@ def generate_launch_description():
     log_trajectory_arg = DeclareLaunchArgument('log_trajectory', default_value='false')
     trajectory_csv_arg = DeclareLaunchArgument('trajectory_csv', default_value='')
     trajectory_stride_arg = DeclareLaunchArgument('trajectory_stride', default_value='1')
+    log_metrics_arg = DeclareLaunchArgument('log_metrics', default_value='false')
+    metrics_json_arg = DeclareLaunchArgument('metrics_json', default_value='')
 
     # ── Ignition Gazebo ────────────────────────────────────────────────────
     world_file = os.path.join(pkg, 'worlds', 'five_world.world')
@@ -278,14 +300,15 @@ def generate_launch_description():
             )
         ),
         launch_arguments={
-            'gz_args': f'{world_file} -r',   # -r = run immediately
+            'gz_args': f'"{world_file}" -r',   # -r = run immediately
             'on_exit_shutdown': 'true',
         }.items(),
     )
 
     # ── robot_state_publisher ──────────────────────────────────────────────
     xacro_file = os.path.join(pkg, 'description', 'robot.urdf.xacro')
-    robot_desc = ParameterValue(Command(['xacro ', xacro_file]), value_type=str)
+    # Process the xacro in Python so workspace paths with spaces still work.
+    robot_desc = ParameterValue(xacro.process_file(xacro_file).toxml(), value_type=str)
 
     rsp = Node(
         package='robot_state_publisher',
@@ -300,6 +323,7 @@ def generate_launch_description():
     return LaunchDescription([
         x_arg, y_arg, theta_arg, spawn_mode_arg,
         log_trajectory_arg, trajectory_csv_arg, trajectory_stride_arg,
+        log_metrics_arg, metrics_json_arg,
         SetEnvironmentVariable(name='GZ_SIM_RESOURCE_PATH', value=resource_path),
         SetEnvironmentVariable(name='IGN_GAZEBO_RESOURCE_PATH', value=resource_path),
         gz_sim,

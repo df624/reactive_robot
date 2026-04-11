@@ -114,9 +114,16 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
-        node.get_logger().info(f'Trajectory CSV saved to {node._output_path}')
-        node.destroy_node()
-        rclpy.shutdown()
+        try:
+            if rclpy.ok():
+                node.get_logger().info(f'Trajectory CSV saved to {node._output_path}')
+        except Exception:
+            pass
+        try:
+            node.destroy_node()
+        finally:
+            if rclpy.ok():
+                rclpy.shutdown()
 
 
 if __name__ == '__main__':
