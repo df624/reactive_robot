@@ -1,0 +1,32 @@
+{
+  "goal_reached": true,
+  "goal_time_sec": 97.31200000000001,
+  "mission_time_sec": 95.41400000000002,
+  "spawn_pose_world": {
+    "x_m": -0.6610747291245922,
+    "y_m": 4.345525613169951,
+    "theta_rad": -0.7695276129953199
+  },
+  "path_length_m": 22.182098603021757,
+  "average_speed_mps": 0.23248263989584078,
+  "moving_time_sec": 92.39999999999998,
+  "stuck_time_sec": 0.0,
+  "stuck_events": 0,
+  "scan_source": "/scan",
+  "scan_samples": 1933,
+  "odom_samples": 1933,
+  "scan_period_ms": {
+    "count": 1932,
+    "mean": 50.00000000000175,
+    "std": 0.0,
+    "min": 49.99999999999716,
+    "max": 50.00000000001137
+  },
+  "control_compute_ms": {
+    "count": 1911,
+    "mean": 3.4337037135517954,
+    "std": 2.6081690470705103,
+    "min": 0.9277679920196533,
+    "max": 27.609771728515625
+  }
+}

@@ -6,7 +6,4 @@ report/
 **/__pycache__/
 **/*.pyc
 **/*.pyo
-results/metrics/
-results/trajectories/
-!results/article_results_guide.md
 
