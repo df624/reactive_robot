@@ -306,6 +306,37 @@ The repository currently includes:
 
 ## Troubleshooting
 
+### Gazebo opens but the robot does not move
+
+- Make sure you built from the workspace root and sourced the workspace:
+
+```bash
+source /opt/ros/humble/setup.bash
+colcon build --packages-select reactive_robot --symlink-install
+source install/setup.bash
+```
+
+- In another terminal, verify that ROS nodes and scan topics are alive:
+
+```bash
+source /opt/ros/humble/setup.bash
+source install/setup.bash
+ros2 node list
+ros2 topic list
+```
+
+- If launch reports `executable 'subsumption_node.py' not found`, restore executable permissions on the Python entrypoints and rebuild:
+
+```bash
+chmod +x src/reactive_robot/reactive_robot/subsumption_node.py
+chmod +x src/reactive_robot/reactive_robot/trajectory_logger.py
+chmod +x src/reactive_robot/reactive_robot/run_metrics_logger.py
+chmod +x src/reactive_robot/scripts/*.py
+rm -rf build install log
+colcon build --packages-select reactive_robot --symlink-install
+source install/setup.bash
+```
+
 ### Gazebo opens but the window is blank
 
 - On WSL/X11, use `VcXsrv` with `-nowgl`.
@@ -320,4 +351,5 @@ docker compose up --build --force-recreate
 ## License
 
 The ROS 2 package declares the `Apache-2.0` license in `src/reactive_robot/package.xml`.
+
 
